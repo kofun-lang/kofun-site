@@ -81,6 +81,18 @@ publication authority and remains disabled. Project synchronization still uses
 
 Issues stay in [`kofun-lang/kofun`](https://github.com/kofun-lang/kofun/issues).
 
+## Delivery plan iterations
+
+The Iteration count in `site/project-config.json` sets a minimum of 24 weeks.
+After each plan refresh, `npm run project:plan` uses the latest scheduled
+target date to include any additional full weeks. The start date, duration,
+and earlier week titles stay fixed. Undated items remain in the plan.
+The Pages checks verify that the resulting weeks cover the refreshed snapshot.
+
+This calculation is offline. It also supplies the initial configuration when
+creating a missing Iteration field. Existing GitHub Project iterations and
+their IDs are left untouched.
+
 ## Verifying the backlog
 
 `scripts/verify_backlog.kofun` is a Kofun program, so it runs on the compiler

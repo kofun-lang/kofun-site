@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
+import { buildPlanSnapshot } from "./sync-plan.mjs";
 import {
   buildAddItemsMutation,
   buildIterationConfiguration,
@@ -10,6 +11,7 @@ import {
   desiredFieldUpdates,
   filterOpenCuratedIssues,
   filterRepositoryIssues,
+  iterationForSchedule,
   normalizeSchedule,
   parseArguments,
   projectViewKey,
@@ -131,9 +133,12 @@ test("checked-in snapshot values all map to configured Project options", () => {
   const iteration = config.project.fields.find(
     (field) => field.name === "Iteration",
   ).iteration;
-  const finalIterationEnd = buildIterationConfiguration(iteration).iterations.at(
-    -1,
-  );
+  const planned = iterationForSchedule(iteration, schedule);
+  assertIterationCoverage(buildIterationConfiguration(planned), schedule);
+});
+
+function assertIterationCoverage(configuration, schedule) {
+  const finalIterationEnd = configuration.iterations.at(-1);
   const coverageEnd = new Date(`${finalIterationEnd.startDate}T00:00:00Z`);
   coverageEnd.setUTCDate(
     coverageEnd.getUTCDate() + finalIterationEnd.duration - 1,
@@ -144,6 +149,60 @@ test("checked-in snapshot values all map to configured Project options", () => {
     .sort()
     .at(-1);
   assert.ok(lastTarget <= coverageEnd.toISOString().slice(0, 10));
+  for (const { targetDate } of schedule.values()) {
+    if (targetDate) assert.ok(configuration.startDate <= targetDate);
+  }
+}
+
+test("a refreshed schedule extends the existing weeks through its last target", () => {
+  const base = config.project.fields.find(
+    (field) => field.name === "Iteration",
+  ).iteration;
+  const original = buildIterationConfiguration(base);
+  const snapshot = buildPlanSnapshot(
+    [
+      {
+        number: 2,
+        title: "Later target",
+        state: "open",
+        labels: ["curated", "ready", "P1", "size:S"],
+      },
+    ],
+    { asOf: "2027-01-25", generatedAt: "2027-01-25T00:00:00Z" },
+  );
+  const boundary = {
+    number: 1,
+    start_date: "2027-01-08",
+    end_date: "2027-01-10",
+  };
+  const schedule = normalizeSchedule({ schedule: [boundary] }, config.mappings);
+  assert.deepEqual(iterationForSchedule(base, schedule), base);
+  assertIterationCoverage(original, schedule);
+  const nextDay = normalizeSchedule(
+    { schedule: [{ ...boundary, end_date: "2027-01-11" }] },
+    config.mappings,
+  );
+  assert.equal(iterationForSchedule(base, nextDay).count, 25);
+
+  // The last item in input order need not have the latest date.
+  const refreshed = normalizeSchedule(
+    { schedule: [...snapshot.schedule, boundary], unscheduled: [{ number: 3 }] },
+    config.mappings,
+  );
+  assert.equal(refreshed.size, 3);
+  assert.equal(refreshed.get(2).targetDate, "2027-01-27");
+  assert.throws(
+    () => assertIterationCoverage(original, refreshed),
+    assert.AssertionError,
+  );
+  const extended = buildIterationConfiguration(
+    iterationForSchedule(base, refreshed),
+  );
+  assert.deepEqual(extended.iterations.slice(0, 24), original.iterations);
+  assert.equal(extended.iterations.length, 27);
+  assert.equal(extended.iterations.at(-1).startDate, "2027-01-25");
+  assertIterationCoverage(extended, refreshed);
+  assert.deepEqual(iterationForSchedule(base, new Map()), base);
 });
 
 test("iteration configuration produces deterministic weekly values", () => {

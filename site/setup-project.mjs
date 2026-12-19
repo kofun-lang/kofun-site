@@ -495,6 +495,20 @@ function addDays(dateText, days) {
   return date.toISOString().slice(0, 10);
 }
 
+// The configured count is a minimum. Keep the original anchor and all week
+// identities when a refreshed plan ends beyond the last configured day.
+export function iterationForSchedule(iteration, schedule) {
+  const start = Date.parse(iteration.startDate);
+  const duration = iteration.duration * 86_400_000;
+  let count = iteration.count;
+  for (const { targetDate } of schedule.values()) {
+    if (!targetDate) continue;
+    const index = Math.floor((Date.parse(targetDate) - start) / duration);
+    count = Math.max(count, index + 1);
+  }
+  return { ...iteration, count };
+}
+
 export function buildIterationConfiguration(iteration) {
   const iterations = Array.from({ length: iteration.count }, (_, index) => {
     const startDate = addDays(iteration.startDate, iteration.duration * index);
@@ -1179,6 +1193,13 @@ function printDryRun(config, schedule, snapshotPath, guidance) {
   console.log(`Target user project: ${config.owner} / ${config.title}`);
   console.log(`Snapshot: ${path.relative(repositoryRoot, snapshotPath)}`);
   console.log(`Curated planning records: ${schedule.size}`);
+  const { iteration } = config.project.fields.find(
+    (item) => item.name === "Iteration",
+  );
+  const lastDay = addDays(iteration.startDate, iteration.count * iteration.duration - 1);
+  console.log(
+    `The plan covers ${iteration.count} iterations through ${lastDay}.`,
+  );
   console.log(
     "Apply will query GitHub and add every open and closed issue from the exact repository.",
   );
@@ -1300,6 +1321,8 @@ export async function main(argv = process.argv.slice(2)) {
     path.resolve(repositoryRoot, config.snapshotPath);
   const snapshot = await readJson(snapshotPath);
   const schedule = normalizeSchedule(snapshot, config.mappings);
+  const field = config.project.fields.find((item) => item.name === "Iteration");
+  field.iteration = iterationForSchedule(field.iteration, schedule);
   const guidance = tokenGuidance({
     apply: options.apply,
     actions: process.env.GITHUB_ACTIONS === "true",
